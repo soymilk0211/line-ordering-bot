@@ -1,0 +1,39 @@
+{
+  "shop_name": "晴天飲品（虛構範例店）",
+  "business": {"open": "10:00", "close": "21:00", "closed_weekdays": [], "last_order_minutes_before_close": 15, "prep_minutes": 15},
+  "sizes": [
+    {"id": "M", "name": "中杯", "delta": 0},
+    {"id": "L", "name": "大杯", "delta": 10}
+  ],
+  "sugar_levels": [
+    {"id": "full", "name": "正常糖"}, {"id": "less", "name": "少糖"},
+    {"id": "half", "name": "半糖"}, {"id": "quarter", "name": "微糖"}, {"id": "none", "name": "無糖"}
+  ],
+  "ice_levels": [
+    {"id": "normal", "name": "正常冰"}, {"id": "less", "name": "少冰"},
+    {"id": "none", "name": "去冰"}, {"id": "hot", "name": "熱"}
+  ],
+  "toppings": [
+    {"id": "pearl", "name": "珍珠", "price": 10},
+    {"id": "coconut", "name": "椰果", "price": 10},
+    {"id": "pudding", "name": "布丁", "price": 15},
+    {"id": "aloe", "name": "仙草", "price": 10}
+  ],
+  "items": [
+    {"id": "t01", "category": "茶類", "name": "阿里山青茶", "price": 35, "desc": "清爽回甘", "options": ["size", "sugar", "ice"]},
+    {"id": "t02", "category": "茶類", "name": "錫蘭紅茶", "price": 35, "desc": "經典紅茶", "options": ["size", "sugar", "ice"]},
+    {"id": "t03", "category": "茶類", "name": "四季春茶", "price": 35, "desc": "花香清新", "options": ["size", "sugar", "ice"]},
+    {"id": "t04", "category": "茶類", "name": "烏龍綠茶", "price": 40, "desc": "烏龍與綠茶調和", "options": ["size", "sugar", "ice"]},
+    {"id": "m01", "category": "奶茶", "name": "珍珠奶茶", "price": 55, "desc": "招牌，附珍珠可加料", "options": ["size", "sugar", "ice", "toppings"]},
+    {"id": "m02", "category": "奶茶", "name": "紅茶拿鐵", "price": 60, "desc": "鮮奶與紅茶", "options": ["size", "sugar", "ice", "toppings"]},
+    {"id": "m03", "category": "奶茶", "name": "烏龍奶茶", "price": 55, "desc": "烏龍茶香奶茶", "options": ["size", "sugar", "ice", "toppings"]},
+    {"id": "m04", "category": "奶茶", "name": "布丁奶茶", "price": 65, "desc": "含布丁", "options": ["size", "sugar", "ice", "toppings"]},
+    {"id": "m05", "category": "奶茶", "name": "黑糖鮮奶", "price": 70, "desc": "黑糖與鮮奶，不含茶", "options": ["size", "ice", "toppings"]},
+    {"id": "f01", "category": "果茶", "name": "百香綠茶", "price": 55, "desc": "新鮮百香果", "options": ["size", "sugar", "ice", "toppings"]},
+    {"id": "f02", "category": "果茶", "name": "檸檬紅茶", "price": 50, "desc": "現榨檸檬", "options": ["size", "sugar", "ice"]},
+    {"id": "f03", "category": "果茶", "name": "芒果冰沙", "price": 75, "desc": "固定冰量，無法調整", "options": ["size"]},
+    {"id": "f04", "category": "果茶", "name": "葡萄柚綠茶", "price": 65, "desc": "葡萄柚果粒", "options": ["size", "sugar", "ice", "toppings"]},
+    {"id": "s01", "category": "小點", "name": "地瓜球（一份）", "price": 50, "desc": "現炸，無規格", "options": []},
+    {"id": "s02", "category": "小點", "name": "雞塊（一份）", "price": 60, "desc": "已售完示範", "options": [], "available": false}
+  ]
+}
