@@ -1,0 +1,82 @@
+== Fictional drink shop demo (all data is made up; clock fixed at 2026-12-07 14:00) ==
+
+Customer ▶ menu
+  Bot: Sunny Day Drinks (fictional sample shop)
+     Open 10:00 AM–9:00 PM
+  Bot: [Flex] Sunny Day Drinks (fictional sample shop) menu
+
+Customer ▶ a=cat&c=1
+  Bot: [Flex] Milk Tea menu
+
+Customer ▶ a=pick&i=m01
+  Bot: Pearl Milk Tea: choose your size
+         〔Medium〕 〔Large +NT$10〕
+
+Customer ▶ a=set&k=size&v=L
+  Bot: Pearl Milk Tea: choose your sugar level
+         〔Regular sugar〕 〔Less sugar〕 〔Half sugar〕 〔Quarter sugar〕 〔No sugar〕
+
+Customer ▶ a=set&k=sugar&v=half
+  Bot: Pearl Milk Tea: choose your ice level
+         〔Regular ice〕 〔Less ice〕 〔No ice〕 〔Hot〕
+
+Customer ▶ a=set&k=ice&v=less
+  Bot: Pearl Milk Tea: any toppings? (Tap to add, tap again to remove.)
+         〔Pearls +NT$10〕 〔Coconut jelly +NT$10〕 〔Pudding +NT$15〕 〔Grass jelly +NT$10〕 〔Done / no toppings〕
+
+Customer ▶ a=tp&v=pearl
+  Bot: Pearl Milk Tea: any toppings? (Tap to add, tap again to remove.)
+         〔✓Pearls +NT$10〕 〔Coconut jelly +NT$10〕 〔Pudding +NT$15〕 〔Grass jelly +NT$10〕 〔Done / no toppings〕
+
+Customer ▶ a=tpdone
+  Bot: Pearl Milk Tea: how many?
+         〔1〕 〔2〕 〔3〕 〔4〕 〔5〕
+
+Customer ▶ a=qty&v=2
+  Bot: Added to your cart ✅
+  Bot: [Flex] Your cart, total NT$150
+
+Customer ▶ a=checkout
+  Bot: What time would you like to pick up? e.g. 3:30 PM (or 15:30), or tap "ASAP".
+     Earliest is about 15 min from now, today only.
+         〔ASAP〕
+
+Customer ▶ 3:30 PM
+  Bot: Pickup at 3:30 PM. Any notes? (up to 100 characters)
+         〔No notes〕
+
+Customer ▶ paper straw please
+  Bot: [Flex] Confirm order, total NT$150
+
+Customer ▶ a=confirm&t=150
+  📣 Push to Staff: 🔔 New order 261207-001
+  📣 Push to Staff: [Flex] Order 261207-001: Pending
+  Bot: ✅ Order placed! Your number is 261207-001. We'll message you when the shop confirms.
+  Bot: [Flex] Order 261207-001: Pending
+
+Customer ▶ a=confirm&t=150
+  Bot: There's no order waiting to be confirmed (it may already be sent). Type "my orders" to check.
+         〔My orders〕
+
+Staff ▶ preparing 1
+  📣 Push to Customer: Order 261207-001 is being made — hang tight.
+  Bot: Updated 261207-001 → Preparing (customer notified)
+  Bot: [Flex] Order 261207-001: Preparing
+
+Staff ▶ ready 1
+  📣 Push to Customer: Order 261207-001 is ready for pickup! Pickup time: 3:30 PM.
+  Bot: Updated 261207-001 → Ready for pickup (customer notified)
+  Bot: [Flex] Order 261207-001: Ready for pickup
+
+Staff ▶ done 1
+  📣 Push to Customer: Order 261207-001 is complete. Thanks for stopping by!
+  Bot: Updated 261207-001 → Completed (customer notified)
+  Bot: [Flex] Order 261207-001: Completed
+
+Customer ▶ done 1
+  Bot: Sorry, this command is for staff only.
+
+== orders.csv export (columns compatible with shop-agent) ==
+order_id,customer_name,phone_last4,items,total,paid,status,shipped_at,carrier,tracking_no,updated_at
+261207-001,LINE 顧客,,珍珠奶茶（大杯/半糖/少冰/+珍珠）×2,150,否,已完成,,,,2026-12-07T14:00:00+08:00
+

@@ -2,7 +2,7 @@
 
 > 一句話：小店老闆不想讓客人在 LINE 上一則一則傳「珍奶大杯半糖少冰加珍珠」再人工算錢——這個機器人讓客人看菜單、選規格、放購物車、填取餐時間，店員在 LINE 收到訂單並一鍵改狀態，客人自動收到通知。
 
-Python + FastAPI + SQLite。菜單全由 `menu.json` 設定。**本專案的店家、菜單、使用者全是虛構資料。**
+Python + FastAPI + SQLite。菜單全由 `menu.json` 設定。**中文／English 雙語**：客人用哪種語言說話，機器人就用那種語言回。**本專案的店家、菜單、使用者全是虛構資料。**
 
 ## Demo
 
@@ -12,7 +12,7 @@ Python + FastAPI + SQLite。菜單全由 `menu.json` 設定。**本專案的店�
 python -m linebot_ordering.demo
 ```
 
-完整輸出存在 [`docs/demo-output.txt`](docs/demo-output.txt)，片段：
+English 版：`python -m linebot_ordering.demo en`。完整輸出存在 [`docs/demo-output.txt`](docs/demo-output.txt)（中）與 [`docs/demo-output-en.txt`](docs/demo-output-en.txt)（英），片段：
 
 ```text
 客人 ▶ a=confirm&t=150
@@ -30,14 +30,75 @@ python -m linebot_ordering.demo
 
 - 菜單 `menu.json`：品項、價格、尺寸（加價）、甜度、冰塊、加料（各自加價）、售完旗標、營業時間；載入時驗證（價格必須整數、id 不可重複等）。範例 15 項。
 - 流程：看菜單（Flex carousel）→ 選規格（Quick Reply 逐步詢問）→ 購物車（＋／－／刪除／清空）→ 填取餐時間與備註 → 確認 → 送出 → 店員收到新訂單通知 → 店員改狀態 → 客人收到通知。
-- 店員指令：`製作中 1`、`可取餐 1`、`完成 1`、`取消 1`（也可寫完整編號 `261207-001`）、`待處理`；通知內也有狀態按鈕。僅限 `STAFF_USER_IDS`。
+- 店員指令：`製作中 1`、`可取餐 1`、`完成 1`、`取消 1`（也可寫完整編號 `261207-001`）、`待處理`，英文 `preparing 1`、`ready 1`、`done 1`、`cancel 1`、`pending` 也行；通知內也有狀態按鈕。僅限 `STAFF_USER_IDS`。
 - 狀態機：待處理 → 製作中 → 可取餐 → 已完成；任一未完成狀態可取消；終態不可再改。客人只能在「待處理」時自行取消。
 - 訂單編號 `YYMMDD-流水號`（例 `261207-001`，每日重新編號，資料庫交易內配發）。
 - 金額一律整數元，**伺服器端重算**；客人端送來的金額只用來比對（不符就要求重新確認）。
+- 雙語（中／英）：指令、回覆、Flex 按鈕、金額與時間格式（中文 `$55`／`15:30`，英文 `NT$55`／`3:30 PM`）都跟著語言走，見下方「雙語支援」。
 - 營業時間外不接單（可瀏覽菜單）；最後點餐時間、備餐時間、公休日可在 `menu.json` 設定。
 - webhook：簽章驗證、`webhookEventId` 持久化去重、處理失敗可重送。
 - 儲存層介面 `OrderStore`，預設 SQLite；`export_orders_csv()` 輸出與 shop-agent `orders.csv` 相同欄位。
 - 不含線上付款（訂單標示「現場付款」）。
+
+## 雙語支援（中文／English）
+
+**客人不用設定任何東西**：第一句話含中文字就回中文，純英文就回英文，之後記住每個人的偏好（存在 session 裡）。
+
+```text
+客人 ▶ 菜單
+Bot  ▶ 晴天飲品（虛構範例店）
+       營業時間 10:00–21:00
+客人 ▶ 結帳
+Bot  ▶ 請輸入取餐時間（24 小時制，例如 15:30），或按「盡快」。
+```
+
+```text
+Customer ▶ menu
+Bot      ▶ Sunny Day Drinks (fictional sample shop)
+            Open 10:00 AM–9:00 PM
+Customer ▶ checkout
+Bot      ▶ What time would you like to pick up? e.g. 3:30 PM (or 15:30), or tap "ASAP".
+```
+
+- **切換語言**：輸入 `English` 或 `中文`，或按「看不懂」提示、說明訊息上的語言按鈕。手動切換後就固定，不會再被自動偵測改掉。
+- **偵測規則**：含中文字 → 中文；沒有中文字但有英文字母 → 英文；空白、純數字、emoji → 維持原本語言。結帳時填的取餐時間與備註不拿來判斷語言。
+- **指令不分大小寫、容忍空白與標點**：`Menu`、`  MENU `、`my orders`、`My Order`、`CANCEL`、`check out` 都認得；整句比對，不是子字串，所以「今天菜單有什麼好喝的」「what's on the menu today?」這類閒聊不會被誤判。
+  英文可用：`menu`／`order`、`cart`、`checkout`、`clear cart`、`my orders`／`status`、`cancel`、`confirm`、`help`、`asap`（結帳時）。完整別名表在 `linebot_ordering/locales/*.json` 的 `alias.*`。
+- **看不懂時**：一句中文＋一句英文，加上「看菜單／購物車／我的訂單／English／中文」按鈕（LINE Quick Reply）。
+- **店家固定單一語言**：`.env` 設 `LANG_AUTO_DETECT=0` 與 `DEFAULT_LANG=zh_TW`（或 `en`）。此時不偵測、不接受切換，提示也只用該語言；英文指令仍然認得。
+- **店員與客人各用各的語言**：推播給客人的狀態通知用客人的語言，給店員的新訂單通知用店員的語言。
+- **文案在 `linebot_ordering/locales/zh_TW.json` 與 `en.json`**，程式裡沒有寫死的回覆文字；缺 key 時退回中文，再不行就顯示 key 本身，不會當掉。`tests/test_i18n.py` 檢查兩個檔案的 key 與 `{佔位符}` 完全對齊。
+- **菜單英文名**：`menu.json` 裡加 `name_en`、`desc_en`、`shop_name_en`，分類在 `categories` 裡對照（範例已附）；沒寫就顯示中文原文。訂單與 `orders.csv` 仍以中文名稱存檔。
+- **新增語言**（例如日文）：複製 `en.json` 成 `ja.json` 翻譯，菜單加 `name_ja`／`desc_ja`。切換用 `alias.switch` 裡列的詞。自動偵測目前只分中文與英文；其他語言靠手動切換或把 `DEFAULT_LANG` 設成該語言。
+
+### 聽不懂才問語言模型（選用，預設關閉）
+
+預設完全不用，也不需要金鑰。要開的話，用**你自己的** OpenAI 相容 API 帳號（費用由你的帳號負擔）：
+
+```bash
+LLM_FALLBACK_ENABLED=1
+LLM_BASE_URL=https://api.openai.com/v1   # 任何 OpenAI 相容端點，程式會呼叫 {base_url}/chat/completions
+LLM_MODEL=你的小模型名稱
+LLM_API_KEY=你自己的金鑰                  # 只放 .env，不進版控
+```
+
+運作方式：
+
+1. 先走關鍵字與按鈕。**只有規則比對失敗**（而且不是在填取餐時間／備註）才問模型。
+2. 模型**只做意圖分類＋語言偵測**，必須回傳 `{"intent": …, "lang": …}`。意圖白名單只有 `menu`、`cart`、`checkout`、`my_orders`、`cancel`、`help`、`unknown`；多一個欄位、不在白名單、不是合法 JSON 都視為無效。
+3. 合法結果交回**原本的流程**處理，回覆文字一律來自語言檔。模型不能自己回覆、報價、改價、確認下單、清空購物車，也碰不到店員功能。
+4. 逾時（預設 5 秒）、連線錯誤、HTTP 非 2xx、輸出無效、被限流 → 退回中英雙語提示與按鈕，模型原文不會給客人看。
+5. 防護：訊息最多送 200 字（`LLM_MAX_INPUT_CHARS`）、去控制字元、固定 system prompt 並把客人訊息當 JSON 資料、每位客人每分鐘最多 5 次（`LLM_RATE_PER_MIN`）；log 只記意圖與錯誤型別，不記訊息內容與金鑰。
+6. 呼叫在 webhook 的背景執行緒進行，不會卡住其他客人。
+
+注意：開啟後，**客人那句沒被規則認出的話會被送到你設定的 API 服務**，請在隱私權政策說明。最後每月費用取決於你的模型與訊息量，本專案沒有估算。測試全部用假的 provider，**沒有連過任何真實的模型服務**。
+
+### 常見問題
+
+- **英文說了 `menu` 但機器人回中文？** 你可能手動切換過（輸入 `English` 切回），或店家設了 `LANG_AUTO_DETECT=0`。
+- **想讓整家店只講中文／英文？** `LANG_AUTO_DETECT=0` 加 `DEFAULT_LANG=zh_TW` 或 `en`。
+- **開了語言模型備援，但客人總是看到雙語提示？** 看 log：`語言模型備援失敗（…）` 後面是錯誤型別（逾時、HTTP 401／400 等）。常見原因：金鑰或 `LLM_BASE_URL` 錯、模型不接受 `max_tokens`（把 `LLM_TOKEN_PARAM` 改成 `max_completion_tokens` 或 `none`）、模型不接受 `temperature: 0`（這時請換一個一般聊天模型）。
+- **語言模型備援會花多少錢？** 只有規則沒接住的訊息才會呼叫，每次是一則很短的請求；實際費用看你的供應商，本專案沒有估算。
 
 ## 怎麼跑
 
@@ -54,7 +115,7 @@ uvicorn linebot_ordering.main:app --port 8000
 
 本機試跑（不真的呼叫 LINE）：`.env` 設 `LINE_REPLY_DISABLED=1`。Webhook 網址為 `https://你的網域/webhook/line`，健康檢查 `GET /healthz`。
 
-環境變數：`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`STAFF_USER_IDS`（逗號分隔）、`MENU_PATH`、`DB_PATH`、`LINE_REPLY_DISABLED`。店員 userId 可從 webhook 事件的 `source.userId` 取得。
+環境變數：`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`STAFF_USER_IDS`（逗號分隔）、`MENU_PATH`、`DB_PATH`、`LINE_REPLY_DISABLED`；雙語與語言模型備援的變數見下方，完整說明在 [`.env.example`](.env.example)。店員 userId 可從 webhook 事件的 `source.userId` 取得。
 
 ### 改成你的店
 
@@ -92,10 +153,12 @@ app.include_router(create_router(flow, env("LINE_CHANNEL_SECRET"), line))  # 另
 ## 限制與沒驗證的地方
 
 - **沒有連過真實 LINE。** 所有測試用假 LINE 物件與 `httpx.MockTransport`；Flex／Quick Reply 的 JSON 結構是依官方格式手寫，未用 LINE 官方模擬器或真機驗證，實機可能需微調（例如版面）。
-- 測試是作者自己寫的（56 個，見 `tests/`），涵蓋價格、購物車、狀態機、權限、營業時間、簽章、去重、通知（mock push）；沒有壓力測試。
+- 測試是作者自己寫的（222 個，見 `tests/`），涵蓋價格、購物車、狀態機、權限、營業時間、簽章、去重、通知（mock push）、雙語指令與語言檔對齊、語言模型備援（假 provider，含提示注入情境）；沒有壓力測試。
+- 英文文案由作者撰寫，沒有請母語者校對；自動偵測只分中文與英文；沒有讀 LINE 個人檔案的語言欄位（不另外呼叫 API）。
 - 單機設計：SQLite 單連線＋行程內鎖。多實例／多行程部署需換儲存層與鎖。
 - 購物車永久保存在 session 表（無過期清理）；事件去重表也不會自動清理，長期使用需自行加排程。
 - 店員只靠 userId 白名單，沒有其他驗證；取餐時間僅限當日；沒有庫存數量管理、沒有外送、沒有發票、沒有個資蒐集（不存姓名電話）。訂單備註為客人自由輸入，只做長度與控制字元處理。
+- 語言模型備援：只在假 provider／`httpx.MockTransport` 測過；沒有對真實服務試過，不同供應商對 `temperature`、`max_tokens` 的支援不同（見 FAQ）。限流是單行程記憶體內，沒有全站總量上限。
 - 推播（push）會計入 LINE 官方帳號的月訊息額度；reply 不計。額度與價格因地區與方案而異，請以官方頁面為準。
 
 ### 查證來源（查詢日期 2026-12-06）
@@ -106,6 +169,7 @@ app.include_router(create_router(flow, env("LINE_CHANNEL_SECRET"), line))  # 另
 - Reply token 一次性、約一分鐘內使用、單次最多 5 則訊息：僅來自官方參考文件的摘要（https://developers.line.biz/en/reference/messaging-api/），**未逐字核對，上線前請核對**。
 - Flex carousel 最多 12 個 bubble、Quick Reply 最多 13 個按鈕、label 20 字、postback data 300 字：**未查證，上線前請核對**（程式依此上限設計）。
 - 台灣方案價格與免費則數：**未查證，上線前請核對**。
+- OpenAI 相容的 Chat Completions：`POST /chat/completions`、`model`／`messages`／`temperature` 欄位；`max_tokens` 已標示為過時、改用 `max_completion_tokens`（且不相容 o 系列模型）：https://developers.openai.com/api/reference/resources/chat（原 platform.openai.com 轉址至此，2026-12-06 讀取）。回應路徑 `choices[0].message.content` 與 `Authorization: Bearer` 標頭只讀到摘要，**未逐字核對，開啟前請核對**。其他「OpenAI 相容」供應商的行為各不相同，未查證。
 
 ## 授權
 
@@ -119,7 +183,7 @@ MIT，見 [LICENSE](LICENSE)。簽章驗證與 reply／push 呼叫的寫法沿�
 
 **Problem:** a small shop takes orders as free-form LINE chat ("large pearl milk tea, half sugar, less ice…") and totals them by hand. This bot lets customers browse a menu, choose options, fill a cart and pick a pickup time; staff get the order in LINE, change its status with one tap, and the customer is notified automatically.
 
-Python + FastAPI + SQLite. Everything (shop, menu, users) in this repo is **fictional**.
+Python + FastAPI + SQLite. **Chinese / English**: the bot answers in whichever language the customer writes in. Everything (shop, menu, users) in this repo is **fictional**.
 
 ### Demo
 
@@ -129,7 +193,7 @@ No accounts or network needed:
 python -m linebot_ordering.demo
 ```
 
-Full output is saved in [`docs/demo-output.txt`](docs/demo-output.txt). The demo prints Flex messages as a one-line title only.
+English run: `python -m linebot_ordering.demo en`. Full output is saved in [`docs/demo-output.txt`](docs/demo-output.txt) (Chinese) and [`docs/demo-output-en.txt`](docs/demo-output-en.txt). The demo prints Flex messages as a one-line title only.
 
 ### Features
 
@@ -140,6 +204,43 @@ Full output is saved in [`docs/demo-output.txt`](docs/demo-output.txt). The demo
 - No orders outside business hours (browsing still works). Webhook: signature check, persistent `webhookEventId` de-duplication, retry-safe on failure.
 - `OrderStore` interface with a SQLite implementation; `export_orders_csv()` emits the same columns as the shop-agent `orders.csv` (column-compatible only; never run against shop-agent).
 - No online payment (orders are pay-at-counter); a payment flow would have to be integrated separately.
+
+### Bilingual support (Chinese / English)
+
+**Customers configure nothing.** If the first message contains Chinese characters the bot replies in Chinese; plain English gets English. The choice is remembered per user.
+
+```text
+Customer ▶ MY ORDERS          Bot ▶ You have no orders yet.
+Customer ▶ checkout           Bot ▶ Your cart is empty.
+Customer ▶ what's good here?  Bot ▶ (bilingual hint + buttons: Menu / Cart / My orders / English / 中文)
+```
+
+- **Switching:** type `English` or `中文`, or tap the language buttons (on the help message and the "didn't catch that" hint). A manual choice is sticky.
+- **Detection:** Chinese characters → Chinese; Latin letters only → English; empty / digits / emoji → keep the current language. Pickup time and notes typed during checkout are not used for detection.
+- **Commands** are case-insensitive and tolerate extra spaces and punctuation (`Menu`, `  MENU `, `my orders`, `CANCEL`, `check out`). Matching is whole-message, so chat such as "what's on the menu today?" is not mistaken for a command. English staff commands: `preparing 1`, `ready 1`, `done 1`, `cancel 1`, `pending`.
+- **Fixed single language:** `LANG_AUTO_DETECT=0` plus `DEFAULT_LANG=zh_TW` or `en`. No detection, no switching, hints in that language only.
+- **Staff and customers use their own languages:** status notifications go out in the customer's language, new-order alerts in the staff member's.
+- **All copy lives in `linebot_ordering/locales/zh_TW.json` and `en.json`.** A missing key falls back to Chinese, then to the key itself — never a crash. `tests/test_i18n.py` checks that both files have identical keys and placeholders.
+- **Menu translations:** add `name_en`, `desc_en`, `shop_name_en` and a `categories` map to `menu.json` (see the sample). Orders and `orders.csv` keep the Chinese names.
+- **Adding a language:** copy `en.json` to e.g. `ja.json`, translate, and add `name_ja` / `desc_ja` to the menu. Auto-detection only distinguishes Chinese from English; other languages are reached by switching or `DEFAULT_LANG`.
+- Formats: Chinese `$55` and `15:30`; English `NT$55` and `3:30 PM`. Pickup time accepts `15:30`, `3:30pm`, `3 PM`.
+
+#### Ask a language model only when the rules don't understand (optional, off by default)
+
+Off by default; no key needed. To turn it on, use **your own** OpenAI-compatible API account (you pay for usage):
+
+```bash
+LLM_FALLBACK_ENABLED=1
+LLM_BASE_URL=https://api.openai.com/v1   # the bot calls {base_url}/chat/completions
+LLM_MODEL=your-small-model
+LLM_API_KEY=your-own-key                 # .env only, never commit it
+```
+
+- It runs **only when keyword rules fail** (and not while the customer is typing a pickup time or note).
+- The model **only classifies intent and language** and must return strict JSON `{"intent": …, "lang": …}`. Allowed intents: `menu`, `cart`, `checkout`, `my_orders`, `cancel`, `help`, `unknown`. Anything else is discarded. The result is handed back to the normal flow; replies always come from the locale files. The model cannot reply, quote, change prices, place or clear orders, or reach staff features.
+- Timeout (5 s default), connection error, non-2xx, invalid output, or rate limit → the bilingual hint with buttons. Model text is never shown to customers.
+- Guards: input capped at 200 characters and stripped of control characters, fixed system prompt with the customer's message passed as JSON data, 5 calls per customer per minute, logs carry only the intent / error type.
+- **Privacy:** messages the rules don't recognise are sent to the API you configure — mention it in your privacy policy. Tests use a fake provider only; **no real model service was ever called.** If your provider rejects `max_tokens`, set `LLM_TOKEN_PARAM=max_completion_tokens` (or `none`).
 
 ### Run
 
@@ -161,7 +262,7 @@ Any HTTPS-capable host works (LINE webhooks require HTTPS). Create a Messaging A
 ### Limitations / not verified
 
 - **Never tested against the real LINE platform.** Tests use a fake LINE object and `httpx.MockTransport`. Flex / Quick Reply payloads follow the documented shapes but were not checked in LINE's simulator or on a device.
-- The 56 tests were written by the author; no load testing.
+- The 222 tests were written by the author (including bilingual commands, locale-file alignment and the model fallback with a fake provider, prompt-injection cases included); no load testing. English copy was written by the author and not reviewed by a native speaker.
 - Single-process design (one SQLite connection + in-process lock). Multi-instance deployments need another store and locking.
 - Carts and de-duplication records are never purged. Staff authorization is a user-ID allow-list only. No inventory counts, delivery, invoices or personal data collection. Order notes are free text (length/control-character sanitized only).
 - Push messages count toward a LINE Official Account's monthly quota; reply messages do not (see sources above). Taiwan plan prices: not verified.

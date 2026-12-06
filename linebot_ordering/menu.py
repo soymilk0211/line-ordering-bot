@@ -6,13 +6,38 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
+from .i18n import FALLBACK, Tr, catalogs
+
 MAX_QTY = 20
 MAX_LINES = 15
 OPTION_KEYS = ("size", "sugar", "ice", "toppings")
 
 
 class MenuError(ValueError):
-    """菜單檔或購物車項目不合法。"""
+    """菜單檔或購物車項目不合法。帶 key 的是會顯示給客人的錯誤：str(e) 為 zh_TW，Flow 依客人語言再翻譯。"""
+
+    def __init__(self, msg: str, key: str | None = None, **params):
+        super().__init__(msg)
+        self.key, self.params = key, params
+
+
+def render_error(e: MenuError, tr: Tr) -> str:
+    """把客人可見的 MenuError 轉成該語言的文字（菜單檔驗證錯誤沒有 key，原文照給，那是給店家看的）。"""
+    if not e.key:
+        return str(e)
+    p = dict(e.params)
+    item, label_key = p.pop("item", None), p.pop("label_key", None)
+    if item:
+        p["name"] = tr.pick(item)
+    if label_key:
+        p["label"] = tr(label_key)
+    return tr(e.key, **p)
+
+
+def cart_error(key: str, item: dict | None = None, **params) -> MenuError:
+    e = MenuError("", key, item=item, **params)
+    e.args = (render_error(e, Tr(FALLBACK)),)
+    return e
 
 
 def _hm(s: str) -> time:
@@ -70,6 +95,12 @@ class Menu:
     def shop_name(self) -> str:
         return self.raw.get("shop_name", "本店")
 
+    def shop_label(self, tr: Tr) -> str:
+        return tr.pick(self.raw, "shop_name") or "本店"
+
+    def cat_label(self, cat: str, tr: Tr) -> str:
+        return self.raw.get("categories", {}).get(cat, {}).get(tr.lang, cat)
+
     @property
     def items(self) -> list[dict]:
         return self.raw["items"]
@@ -88,45 +119,51 @@ class Menu:
 
     # --- 價格（唯一的計價入口；客戶端送來的任何金額都不採用）---
     def price_line(self, line: dict) -> dict:
-        """line = {item_id, size, sugar, ice, toppings[], qty}；回傳含 name/spec/unit/total 的快照。"""
+        """line = {item_id, size, sugar, ice, toppings[], qty}；回傳含 name/spec/unit/total 的快照
+        （另含 name_<code>／spec_<code> 各語言版本，供訂單通知依語言顯示）。"""
         it = self.item(line.get("item_id", ""))
         if not it:
-            raise MenuError("品項不存在")
+            raise cart_error("err.no_item")
         if it.get("available", True) is False:
-            raise MenuError(f"{it['name']} 目前已售完")
+            raise cart_error("err.soldout", it)
         qty = line.get("qty")
         if not isinstance(qty, int) or isinstance(qty, bool) or not 1 <= qty <= MAX_QTY:
-            raise MenuError(f"數量須為 1～{MAX_QTY}")
+            raise cart_error("err.qty", it, max=MAX_QTY)
         opts = set(it.get("options", []))
-        unit, spec = it["price"], []
+        unit, picked = it["price"], []
         for key in ("size", "sugar", "ice"):
             val = line.get(key)
             if key not in opts:
                 if val:
-                    raise MenuError(f"{it['name']} 不提供此選項")
+                    raise cart_error("err.no_option", it)
                 continue
             c = self.choice(key, val or "")
             if not c:
-                raise MenuError(f"{it['name']} 缺少或無效的{ {'size':'尺寸','sugar':'甜度','ice':'冰塊'}[key] }")
+                raise cart_error("err.bad_choice", it, label_key=f"opt.{key}")
             unit += c.get("delta", 0)
-            spec.append(c["name"])
+            picked.append(c)
         tops = line.get("toppings") or []
         if tops and "toppings" not in opts:
-            raise MenuError(f"{it['name']} 不能加料")
+            raise cart_error("err.no_toppings", it)
         if len(set(tops)) != len(tops):
-            raise MenuError("加料重複")
+            raise cart_error("err.dup_toppings")
         for t in sorted(tops):
             c = self.choice("toppings", t)
             if not c:
-                raise MenuError("無效的加料")
+                raise cart_error("err.bad_topping")
             unit += c["price"]
-            spec.append("+" + c["name"])
-        return {"item_id": it["id"], "name": it["name"], "spec": "/".join(spec), "qty": qty,
-                "unit": unit, "total": unit * qty}
+            picked.append({**c, **{k: "+" + v for k, v in c.items() if k.startswith("name") and isinstance(v, str)}})
+        snap = {"item_id": it["id"], "name": it["name"], "qty": qty, "unit": unit, "total": unit * qty,
+                "spec": "/".join(c["name"] for c in picked)}
+        for code in catalogs():
+            if code != FALLBACK:
+                snap[f"name_{code}"] = it.get(f"name_{code}", it["name"])
+                snap[f"spec_{code}"] = "/".join(c.get(f"name_{code}", c["name"]) for c in picked)
+        return snap
 
     def price_cart(self, lines: list[dict]) -> tuple[list[dict], int]:
         if not lines:
-            raise MenuError("購物車是空的")
+            raise cart_error("err.empty_cart")
         priced = [self.price_line(l) for l in lines]
         return priced, sum(p["total"] for p in priced)
 
@@ -137,9 +174,9 @@ class Menu:
     def prep_minutes(self) -> int:
         return int(self._biz().get("prep_minutes", 15))
 
-    def hours_text(self) -> str:
+    def hours_text(self, tr: Tr = Tr(FALLBACK)) -> str:
         b = self._biz()
-        return f"{b.get('open', '10:00')}–{b.get('close', '21:00')}"
+        return f"{tr.hm(b.get('open', '10:00'))}–{tr.hm(b.get('close', '21:00'))}"
 
     def _window(self, day: datetime) -> tuple[datetime, datetime] | None:
         b = self._biz()
@@ -156,13 +193,13 @@ class Menu:
         last = int(self._biz().get("last_order_minutes_before_close", 0))
         return w[0] <= now <= w[1] - timedelta(minutes=last)
 
-    def pickup_valid(self, now: datetime, pickup: datetime) -> str | None:
-        """回傳錯誤訊息；None 表示可接受。取餐時間限當日、營業時間內、至少備餐時間之後。"""
+    def pickup_valid(self, now: datetime, pickup: datetime, tr: Tr = Tr(FALLBACK)) -> str | None:
+        """回傳錯誤訊息（依 tr 語言）；None 表示可接受。取餐時間限當日、營業時間內、至少備餐時間之後。"""
         if pickup.date() != now.date():
-            return "僅接受今日取餐"
+            return tr("pickup.today_only")
         if pickup < now + timedelta(minutes=self.prep_minutes()):
-            return f"取餐時間至少需在 {self.prep_minutes()} 分鐘之後"
+            return tr("pickup.too_soon", n=self.prep_minutes())
         w = self._window(now)
         if not w or not (w[0] <= pickup <= w[1]):
-            return f"取餐時間須在營業時間 {self.hours_text()} 內"
+            return tr("pickup.out_of_hours", hours=self.hours_text(tr))
         return None

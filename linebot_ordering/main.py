@@ -11,6 +11,7 @@ from fastapi import APIRouter, FastAPI, Header, HTTPException, Request
 from .config import env, now_taipei
 from .flow import Flow
 from .line_client import LineClient, parse_line_events, verify_line_signature
+from .llm import classifier_from_env
 from .menu import Menu
 from .store import SQLiteStore
 
@@ -56,7 +57,7 @@ def create_app() -> FastAPI:
     menu = Menu.load(env("MENU_PATH", "./menu.json"))
     store = SQLiteStore(env("DB_PATH", "./data/ordering.db"))
     line = LineClient()
-    flow = Flow(menu, store, line)
+    flow = Flow(menu, store, line, llm=classifier_from_env())
     if not flow._staff():
         log.warning("STAFF_USER_IDS 未設定：沒有人會收到新訂單通知，也沒有人能改訂單狀態")
     app = FastAPI(title="linebot-ordering")
