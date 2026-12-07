@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -61,6 +62,8 @@ class SQLiteStore:
         self._conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(SCHEMA)
+        if self.path != ":memory:":
+            os.chmod(self.path, 0o600)  # 內含 LINE userId／訂單／備註，只給擁有者讀寫
 
     def _tx(self, sql_fn):
         # shortcut: 單一連線 + 行程內鎖，適合單機小店；多行程/多實例請換 Postgres 或 Sheets 實作

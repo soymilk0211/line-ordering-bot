@@ -187,15 +187,17 @@ app.include_router(create_router(flow, env("LINE_CHANNEL_SECRET"), line))  # 另
 
 - **簽章**：缺標頭、空值、他人金鑰、body 被改動一律 403，且不產生任何回覆；先驗簽才解析 JSON。
 - **請求大小**：超過 1 MB 的請求在驗簽前就拒絕（先看 `Content-Length`，分塊傳輸則邊讀邊計數），未驗證者無法逼伺服器緩衝大 body。
-- **占位金鑰**：`LINE_CHANNEL_SECRET` 仍是範例值（如 `your-channel-secret`）時拒絕啟動。
+- **占位金鑰**：`LINE_CHANNEL_SECRET` 是範例值或明顯可猜的字串（含 `your`／`example` 字樣、純數字、重複字元、`<…>` 等）時拒絕啟動。
 - **重放／重送**：事件以 `webhookEventId` 去重（缺 id 時改用 body 雜湊）；處理失敗會釋放，允許 LINE 重送。去重紀錄 7 天後清除。**不檢查事件時間戳**。
 - **權限與金額**：非店員無法改訂單狀態；金額由伺服器依菜單重算，客人傳來的金額不符就不建單。
-- **顧客輸入**：備註壓成單行並移除零寬／方向控制字元（避免偽造店員畫面）；SQL 皆參數化。
+- **顧客輸入**：備註壓成單行純文字（控制字元、換行、tab、零寬／方向控制字元移除，連續空白合併）；SQL 皆參數化。
+- **灌單**：每人同時最多 3 筆待處理訂單、每小時最多 10 筆（含已取消），超過回友善提示且不推播店員；推播發生例外時訂單照常保留、不會因 LINE 重送而重複建立。
+- **資料檔**：SQLite 檔建立時權限設為 `0600`（只有擁有者可讀寫）。
 - **其他**：關閉 `/docs`、`/redoc`、`/openapi.json`；語言模型備援只接受白名單意圖，另有全站每分鐘呼叫上限。
 
-**沒做或沒測**：沒有第三方滲透測試；沒有對真實 LINE／語言模型服務測試；沒測反向代理、TLS、多實例；請在反向代理層另設請求大小上限；店員身分僅靠 userId 白名單。
+**沒做或沒測**：沒有第三方滲透測試；多個帳號各自灌單（每人上限擋不住大量小號）；全站語言模型呼叫上限可被少量帳號用盡（功能退回雙語提示）；備註在真實 LINE 客戶端的顯示未驗證；沒有對真實 LINE／語言模型服務測試；沒測反向代理、TLS、多實例；請在反向代理層另設請求大小上限；店員身分僅靠 userId 白名單。
 
-**Security (English):** Signature verification, pre-auth body size limits, placeholder-secret refusal, event de-duplication, server-side price recomputation, staff-only status changes and single-line sanitised notes are covered by automated tests against a local test client and mocks only. There was no third-party penetration test, no real LINE/LLM service was contacted, and proxy/TLS/multi-instance setups were not tested. Event timestamps are not checked.
+**Security (English):** Signature verification, pre-auth body size limits, placeholder-secret refusal, event de-duplication, server-side price recomputation, staff-only status changes and single-line sanitised notes are covered by automated tests against a local test client and mocks only. There was no third-party penetration test, no real LINE/LLM service was contacted, and proxy/TLS/multi-instance setups were not tested. Per-user caps (3 pending orders, 10 orders/hour) and `0600` database permissions are tested; many throw-away accounts, event-timestamp replay, and real-client rendering of notes are not covered.
 
 ## 授權
 

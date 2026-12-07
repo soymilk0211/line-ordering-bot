@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Request
@@ -19,7 +20,14 @@ from .store import SQLiteStore
 
 log = logging.getLogger("linebot_ordering")
 MAX_BODY = 1_000_000
-PLACEHOLDER_SECRETS = {"your-channel-secret", "changeme", "change-me", "secret"}
+PLACEHOLDER_SECRETS = {"your-channel-secret", "changeme", "change-me", "secret", "test", "channel-secret"}
+PLACEHOLDER_HINTS = ("your", "example", "changeme", "change-me", "change_me", "placeholder", "channel-secret", "channel_secret")
+
+
+def is_placeholder_secret(v: str) -> bool:
+    v = v.strip().lower()
+    return (v in PLACEHOLDER_SECRETS or any(h in v for h in PLACEHOLDER_HINTS)
+            or v.isdigit() or re.fullmatch(r"(.)\1{3,}", v) is not None or v.strip("<>") != v)
 
 
 def create_router(flow: Flow, channel_secret: str, line: LineClient) -> APIRouter:
@@ -71,7 +79,7 @@ def create_app() -> FastAPI:
     if not env("LINE_CHANNEL_SECRET"):
         raise SystemExit("❌ 缺少 LINE_CHANNEL_SECRET。請複製 .env.example 成 .env、填入 LINE Developers 的 Channel secret，"
                          "並用 `set -a; source .env; set +a` 載入；只想本機試跑請自訂任意字串。")
-    if env("LINE_CHANNEL_SECRET").strip().lower() in PLACEHOLDER_SECRETS:
+    if is_placeholder_secret(env("LINE_CHANNEL_SECRET")):
         raise SystemExit("❌ LINE_CHANNEL_SECRET 還是範例占位值（任何人都知道，可偽造簽章冒充店員）。"
                          "請改成 LINE Developers 後台的 Channel secret；只想本機試跑請自訂任意不同的字串。")
     try:

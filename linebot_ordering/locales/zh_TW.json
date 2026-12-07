@@ -95,6 +95,7 @@
   "order.mine_hint": "最近的訂單如下，店家還沒開始製作的可以按「取消訂單」。",
   "order.not_found": "找不到這筆訂單。",
   "order.cant_cancel": "訂單 {no} 已是「{status}」，無法由客人取消，請洽店家。",
+  "order.too_many": "你已有 {n} 筆待處理訂單，或一小時內送單過多。請等店家處理後再下單。",
   "order.cancelled": "訂單 {no} 已取消。",
 
   "staff.only": "此指令僅限店員使用。",

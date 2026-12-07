@@ -95,6 +95,7 @@
   "order.mine_hint": "Here are your recent orders. You can cancel one until the shop starts making it.",
   "order.not_found": "I can't find that order.",
   "order.cant_cancel": "Order {no} is already \"{status}\" and can't be cancelled here. Please contact the shop.",
+  "order.too_many": "You already have {n} pending orders, or have placed too many in the past hour. Please wait for the shop to process them.",
   "order.cancelled": "Order {no} has been cancelled.",
 
   "staff.only": "Sorry, this command is for staff only.",

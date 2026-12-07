@@ -25,14 +25,21 @@ log = logging.getLogger("linebot_ordering.flow")
 
 NOTE_MAX = 100
 CHECKOUT_STAGES = ("pickup", "note", "confirm")
-_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+MAX_PENDING_PER_USER = 3  # 每人同時待處理訂單上限
+MAX_ORDERS_PER_HOUR = 10  # 每人每小時送單上限（含已取消，防「下單→取消」洗版）
 _TIME = re.compile(r"(\d{1,2})(?::?(\d{2}))?\s*(am|pm)?")
 
 
 def clean_note(s: str) -> str:
-    s = "".join(" " if c in "\r\n\u2028\u2029" else c for c in s)  # 備註壓成單行，避免偽造多行訂單內容
-    s = "".join(c for c in s if unicodedata.category(c) != "Cf")  # 零寬、bidi 方向控制等字元
-    return _CTRL.sub("", s).strip()[:NOTE_MAX]
+    """備註壓成單行純文字：所有控制／格式字元與行、段分隔符轉空白或移除，連續空白合併（避免偽造店員畫面）。"""
+    out = []
+    for c in s:
+        cat = unicodedata.category(c)
+        if cat in ("Zs", "Zl", "Zp") or c in "\t\r\n" or (cat == "Cc"):
+            out.append(" ")
+        elif not cat.startswith("C"):  # 去掉 Cf（零寬、bidi）、Co、Cn、Cs
+            out.append(c)
+    return " ".join("".join(out).split())[:NOTE_MAX]
 
 
 def parse_pickup_time(t: str) -> tuple[int, int] | None:
@@ -399,11 +406,20 @@ class Flow:
             s["stage"] = "pickup"
             return [fx.text(tr("pickup.retry_time", err=err), self._quick(tr, "asap"))]
         priced, total = self.menu.price_cart(s["cart"])  # 伺服器端重算
+        recent = self.store.list_orders(ACTIVE + ("done", "cancelled"), user_id=uid, limit=MAX_ORDERS_PER_HOUR)
+        since = (now - timedelta(hours=1)).isoformat()
+        if (sum(o["status"] == "pending" for o in self.store.list_orders(("pending",), user_id=uid, limit=MAX_PENDING_PER_USER))
+                >= MAX_PENDING_PER_USER
+                or sum(o["created_at"] >= since for o in recent) >= MAX_ORDERS_PER_HOUR):
+            return [fx.text(tr("order.too_many", n=MAX_PENDING_PER_USER), self._quick(tr, "orders"))]
         if client_total != total:  # 按鈕上的金額與現在不符（菜單異動/舊訊息）→ 要求重新確認
             return [fx.text(tr("confirm.changed")), fx.confirm_flex(tr, priced, total, tr.iso_hm(s["pickup"]), s.get("note", ""))]
         order = self.store.create_order(uid, priced, total, s["pickup"], s.get("note", ""), now)
         self._reset(s)  # 清購物車 → 重複按「確認送出」只會看到「沒有待確認的訂單」
-        self._notify_staff(order)
+        try:
+            self._notify_staff(order)
+        except Exception:  # 推播層任何意外都不能讓已建立的訂單被重送再建一次
+            log.exception("通知店員時發生例外（訂單 %s 已建立）", order["order_no"])
         return [fx.text(tr("order.sent", no=order["order_no"])), fx.customer_order_flex(tr, order)]
 
     def _notify_staff(self, order: dict) -> None:

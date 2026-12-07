@@ -127,7 +127,7 @@ def staff_command_re() -> tuple[re.Pattern, dict[str, str]]:
                 for a in val:
                     verbs.setdefault(normalize(a), key[9:])
     alts = "|".join(re.escape(v) for v in sorted(verbs, key=len, reverse=True))
-    return re.compile(rf"^({alts})\s*#?\s*([0-9\-]{{1,10}})$"), verbs
+    return re.compile(rf"^({alts})\s*#?\s*([0-9\-]{{1,12}})$"), verbs
 
 
 def match_staff_command(text: str) -> tuple[str, str] | None:
