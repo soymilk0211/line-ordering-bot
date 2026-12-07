@@ -191,7 +191,12 @@ class Flow:
 
     # ------------------------------------------------------------ postback
     def _postback(self, tr: Tr, uid, s, data: str) -> list[dict]:
-        q = {k: v[0] for k, v in parse_qs(data, max_num_fields=10).items()}
+        try:
+            if len(data) > 300:  # LINE postback data 上限 300 字；超過必為偽造
+                raise ValueError
+            q = {k: v[0] for k, v in parse_qs(data, max_num_fields=10).items()}
+        except ValueError:
+            return [fx.text(tr("draft.bad_option"), self._quick(tr, "menu", "cart"))]
         a = q.get("a", "")
         if a == "menu":
             s["stage"] = None

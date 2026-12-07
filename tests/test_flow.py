@@ -1,3 +1,5 @@
+import pytest
+
 from linebot_ordering.store import export_orders_csv
 from tests.conftest import CUST, STAFF, Clock, add_item, place_order, texts
 
@@ -229,3 +231,9 @@ def test_my_orders(flow):
     place_order(flow)
     assert "261207-001" in texts(flow.handle(CUST, "text", "我的訂單"))
     assert "沒有訂單" in texts(flow.handle("U_other", "text", "我的訂單"))  # 看不到別人的
+
+
+@pytest.mark.parametrize("data", ["a=menu&" + "&".join(f"k{i}=1" for i in range(40)), "a=cat&c=" + "9" * 400])
+def test_malformed_postback_gets_polite_reply(flow, data):
+    msgs = flow.handle("U_cust", "postback", data)
+    assert msgs and msgs[0]["type"] == "text"

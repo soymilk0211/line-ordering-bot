@@ -1,5 +1,6 @@
 import pytest
 
+from tests.conftest import ROOT  # noqa: E402
 from linebot_ordering.menu import MAX_QTY, Menu, MenuError
 
 
@@ -78,3 +79,30 @@ def test_pickup_rules(menu):
     assert menu.pickup_valid(now, now + timedelta(minutes=5))  # 太快
     assert menu.pickup_valid(now, now + timedelta(days=1))  # 非今日
     assert menu.pickup_valid(now, now.replace(hour=21, minute=30))  # 打烊後
+
+
+# ---- 壞菜單要給 MenuError（友善訊息），不是原始例外 ----
+@pytest.mark.parametrize("mutate", [
+    lambda r: r["business"].update(open="不是時間"),
+    lambda r: r["business"].update(open="25:99"),
+    lambda r: r["items"][0].pop("id"),
+    lambda r: r["sizes"][0].pop("id"),
+    lambda r: r.update(items="oops"),
+])
+def test_bad_menu_raises_menuerror(tmp_path, mutate):
+    import json
+    from linebot_ordering.menu import Menu, MenuError
+    raw = json.loads((ROOT / "menu.json").read_text(encoding="utf-8"))
+    mutate(raw)
+    p = tmp_path / "m.json"
+    p.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(MenuError):
+        Menu.load(p)
+
+
+def test_menu_file_not_json(tmp_path):
+    from linebot_ordering.menu import Menu, MenuError
+    p = tmp_path / "m.json"
+    p.write_text("{oops", encoding="utf-8")
+    with pytest.raises(MenuError, match="JSON"):
+        Menu.load(p)

@@ -117,6 +117,15 @@ uvicorn linebot_ordering.main:app --port 8000
 
 環境變數：`LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`STAFF_USER_IDS`（逗號分隔）、`MENU_PATH`、`DB_PATH`、`LINE_REPLY_DISABLED`；雙語與語言模型備援的變數見下方，完整說明在 [`.env.example`](.env.example)。店員 userId 可從 webhook 事件的 `source.userId` 取得。
 
+### 疑難排解
+
+- **啟動時顯示「❌ 缺少 LINE_CHANNEL_SECRET」**：`.env` 沒載入。照上面 `set -a; source .env; set +a` 再啟動；只是本機試跑可填任意字串並設 `LINE_REPLY_DISABLED=1`。
+- **「❌ 菜單載入失敗」**：訊息會指出哪個欄位有問題（JSON 語法、價格非整數、id 重複、營業時間格式等）；`MENU_PATH` 預設是目前目錄的 `./menu.json`，請在專案目錄啟動。
+- **LINE 後台 Verify 失敗／回 403**：`LINE_CHANNEL_SECRET` 與該 channel 不符，或前面的反向代理改動了請求內容（簽章是對原始 body 計算）。
+- **客人收不到回覆、log 出現「LINE API 呼叫失敗」或「ACCESS_TOKEN 未設定」**：檢查 `LINE_CHANNEL_ACCESS_TOKEN`，以及是否誤設 `LINE_REPLY_DISABLED=1`。
+- **店員沒收到新訂單通知**：`STAFF_USER_IDS` 沒設或 userId 打錯（啟動時有警告）；店員需先加官方帳號為好友。
+- **想用 `--workers 2`？** 不支援，請維持單一 worker（見「限制」）。
+
 ### 改成你的店
 
 只需改 `menu.json`：`items[].options` 決定該品項問哪些規格（`size`／`sugar`／`ice`／`toppings`），便當店可以不用甜度冰塊，只放品項與加料（如加蛋、加飯）。每個分類最多 12 項（LINE carousel 限制，載入時會檢查）。
@@ -153,9 +162,10 @@ app.include_router(create_router(flow, env("LINE_CHANNEL_SECRET"), line))  # 另
 ## 限制與沒驗證的地方
 
 - **沒有連過真實 LINE。** 所有測試用假 LINE 物件與 `httpx.MockTransport`；Flex／Quick Reply 的 JSON 結構是依官方格式手寫，未用 LINE 官方模擬器或真機驗證，實機可能需微調（例如版面）。
-- 測試是作者自己寫的（222 個，見 `tests/`），涵蓋價格、購物車、狀態機、權限、營業時間、簽章、去重、通知（mock push）、雙語指令與語言檔對齊、語言模型備援（假 provider，含提示注入情境）；沒有壓力測試。
+- 測試是作者自己寫的（234 個，見 `tests/`），涵蓋價格、購物車、狀態機、權限、營業時間、簽章、去重、通知（mock push）、雙語指令與語言檔對齊、語言模型備援（假 provider，含提示注入情境）；沒有壓力測試。
 - 英文文案由作者撰寫，沒有請母語者校對；自動偵測只分中文與英文；沒有讀 LINE 個人檔案的語言欄位（不另外呼叫 API）。
-- 單機設計：SQLite 單連線＋行程內鎖。多實例／多行程部署需換儲存層與鎖。
+- 單機設計：SQLite 單連線＋行程內鎖；併發測試只涵蓋單一行程內多執行緒，**沒有測過多 worker／多實例**，部署請用單一 worker。
+- 重送與失敗語意：去重只對帶 `webhookEventId` 的事件生效（LINE 正式事件都會帶，缺 id 的事件不去重）。事件處理成功但 LINE reply 失敗時，業務結果（如訂單）已保留、該事件不會被重做，客人可能沒收到回覆；狀態變更後通知客人的 push 失敗時只記 log，沒有自動補送或 outbox，店員可再查 `待處理` 確認狀態。
 - 購物車永久保存在 session 表（無過期清理）；事件去重表也不會自動清理，長期使用需自行加排程。
 - 店員只靠 userId 白名單，沒有其他驗證；取餐時間僅限當日；沒有庫存數量管理、沒有外送、沒有發票、沒有個資蒐集（不存姓名電話）。訂單備註為客人自由輸入，只做長度與控制字元處理。
 - 語言模型備援：只在假 provider／`httpx.MockTransport` 測過；沒有對真實服務試過，不同供應商對 `temperature`、`max_tokens` 的支援不同（見 FAQ）。限流是單行程記憶體內，沒有全站總量上限。
@@ -262,8 +272,9 @@ Any HTTPS-capable host works (LINE webhooks require HTTPS). Create a Messaging A
 ### Limitations / not verified
 
 - **Never tested against the real LINE platform.** Tests use a fake LINE object and `httpx.MockTransport`. Flex / Quick Reply payloads follow the documented shapes but were not checked in LINE's simulator or on a device.
-- The 222 tests were written by the author (including bilingual commands, locale-file alignment and the model fallback with a fake provider, prompt-injection cases included); no load testing. English copy was written by the author and not reviewed by a native speaker.
-- Single-process design (one SQLite connection + in-process lock). Multi-instance deployments need another store and locking.
+- The 234 tests were written by the author (including bilingual commands, locale-file alignment and the model fallback with a fake provider, prompt-injection cases included); no load testing. English copy was written by the author and not reviewed by a native speaker.
+- Single-process design (one SQLite connection + in-process lock). Concurrency is tested only with threads inside one process; multi-worker / multi-instance is **untested and unsupported**.
+- Retry semantics: de-duplication applies only to events carrying `webhookEventId` (real LINE events do). If handling succeeds but the LINE reply fails, the business result (e.g. the order) is kept and the event is not redone, so the customer may miss the reply. A failed status-change push is only logged; there is no outbox or automatic resend.
 - Carts and de-duplication records are never purged. Staff authorization is a user-ID allow-list only. No inventory counts, delivery, invoices or personal data collection. Order notes are free text (length/control-character sanitized only).
 - Push messages count toward a LINE Official Account's monthly quota; reply messages do not (see sources above). Taiwan plan prices: not verified.
 - LINE limits assumed by the code (12 bubbles per carousel, 13 quick replies, 20-char labels, 300-char postback data) were **not verified** against the official reference; check before going live. Sources actually read on 2026-12-06 are listed in the Chinese section.

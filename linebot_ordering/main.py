@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sqlite3
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Request
 
@@ -12,7 +13,7 @@ from .config import env, now_taipei
 from .flow import Flow
 from .line_client import LineClient, parse_line_events, verify_line_signature
 from .llm import classifier_from_env
-from .menu import Menu
+from .menu import Menu, MenuError
 from .store import SQLiteStore
 
 log = logging.getLogger("linebot_ordering")
@@ -54,8 +55,18 @@ def create_router(flow: Flow, channel_secret: str, line: LineClient) -> APIRoute
 
 
 def create_app() -> FastAPI:
-    menu = Menu.load(env("MENU_PATH", "./menu.json"))
-    store = SQLiteStore(env("DB_PATH", "./data/ordering.db"))
+    """啟動時檢查必填設定；缺了就用一行白話訊息結束，不印 traceback。"""
+    if not env("LINE_CHANNEL_SECRET"):
+        raise SystemExit("❌ 缺少 LINE_CHANNEL_SECRET。請複製 .env.example 成 .env、填入 LINE Developers 的 Channel secret，"
+                         "並用 `set -a; source .env; set +a` 載入；只想本機試跑可填任意字串。")
+    try:
+        menu = Menu.load(env("MENU_PATH", "./menu.json"))
+    except MenuError as e:
+        raise SystemExit(f"❌ 菜單載入失敗：{e}") from None
+    try:
+        store = SQLiteStore(env("DB_PATH", "./data/ordering.db"))
+    except (OSError, sqlite3.Error) as e:
+        raise SystemExit(f"❌ 無法開啟資料庫 {env('DB_PATH', './data/ordering.db')}：{e}。請確認 DB_PATH 的資料夾存在且可寫。") from None
     line = LineClient()
     flow = Flow(menu, store, line, llm=classifier_from_env())
     if not flow._staff():

@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.conftest import ROOT
 from linebot_ordering.line_client import LineClient, parse_line_events, verify_line_signature
 from linebot_ordering.main import create_router
 from linebot_ordering.store import SQLiteStore
@@ -152,3 +153,40 @@ def test_sql_injection_strings_are_inert(flow):
     flow.handle(CUST, "text", "完成 1'; DROP TABLE orders;--")
     assert flow.store.list_orders() == []
     flow.store.get_session("x'; DROP TABLE sessions;--")
+
+
+# ---- 啟動設定與畸形輸入（品質補強）----
+def test_create_app_missing_secret_is_friendly(monkeypatch):
+    from linebot_ordering.main import create_app
+    monkeypatch.delenv("LINE_CHANNEL_SECRET", raising=False)
+    with pytest.raises(SystemExit) as e:
+        create_app()
+    assert "LINE_CHANNEL_SECRET" in str(e.value) and ".env" in str(e.value)
+
+
+def test_create_app_bad_menu_path_is_friendly(monkeypatch, tmp_path):
+    from linebot_ordering.main import create_app
+    monkeypatch.setenv("LINE_CHANNEL_SECRET", "x")
+    monkeypatch.setenv("MENU_PATH", str(tmp_path / "nope.json"))
+    with pytest.raises(SystemExit) as e:
+        create_app()
+    assert "找不到菜單檔" in str(e.value)
+
+
+def test_create_app_unwritable_db_is_friendly(monkeypatch, tmp_path):
+    from linebot_ordering.main import create_app
+    monkeypatch.setenv("LINE_CHANNEL_SECRET", "x")
+    monkeypatch.setenv("MENU_PATH", str(ROOT / "menu.json"))
+    (tmp_path / "f").write_text("x")  # 父層是檔案 → 無法建立資料庫
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "f" / "a.db"))
+    with pytest.raises(SystemExit) as e:
+        create_app()
+    assert "DB_PATH" in str(e.value)
+
+
+def test_create_app_ok(monkeypatch, tmp_path):
+    from linebot_ordering.main import create_app
+    monkeypatch.setenv("LINE_CHANNEL_SECRET", "x")
+    monkeypatch.setenv("MENU_PATH", str(ROOT / "menu.json"))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "a.db"))
+    assert create_app().title == "linebot-ordering"

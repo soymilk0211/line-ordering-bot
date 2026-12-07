@@ -51,16 +51,27 @@ class Menu:
 
     @classmethod
     def load(cls, path: str | Path) -> "Menu":
-        m = cls(json.loads(Path(path).read_text(encoding="utf-8")))
-        m.validate()
+        try:
+            raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise MenuError(f"找不到菜單檔 {path}。請確認 MENU_PATH 設定，或在專案目錄執行（預設 ./menu.json）。") from None
+        except ValueError as e:
+            raise MenuError(f"菜單檔 {path} 不是合法的 JSON：{e}") from None
+        m = cls(raw)
+        try:
+            m.validate()
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            if isinstance(e, MenuError):
+                raise
+            raise MenuError(f"菜單檔格式有誤（{type(e).__name__}: {e}）。請對照範例 menu.json 檢查欄位與型別。") from None
         return m
 
     # --- 驗證（載入時就擋掉壞菜單，避免上線才發現）---
     def validate(self) -> None:
         r = self.raw
         ids = [i.get("id") for i in r.get("items", [])]
-        if not ids or len(ids) != len(set(ids)):
-            raise MenuError("items 不可為空且 id 不可重複")
+        if not ids or len(ids) != len(set(ids)) or not all(isinstance(x, str) and x for x in ids):
+            raise MenuError("items 不可為空、每項都要有文字 id，且 id 不可重複")
         for cat in {i.get("category") for i in r["items"]}:
             if sum(1 for i in r["items"] if i.get("category") == cat) > 12:
                 raise MenuError(f"分類「{cat}」超過 12 項（LINE Flex carousel 上限），請拆分類")
