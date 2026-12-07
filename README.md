@@ -119,7 +119,7 @@ uvicorn linebot_ordering.main:app --port 8000
 
 ### 疑難排解
 
-- **啟動時顯示「❌ 缺少 LINE_CHANNEL_SECRET」**：`.env` 沒載入。照上面 `set -a; source .env; set +a` 再啟動；只是本機試跑可填任意字串並設 `LINE_REPLY_DISABLED=1`。
+- **啟動時顯示「❌ 缺少 LINE_CHANNEL_SECRET」**：`.env` 沒載入。照上面 `set -a; source .env; set +a` 再啟動；只是本機試跑可填自訂的任意字串（不可是 `.env.example` 的範例值）並設 `LINE_REPLY_DISABLED=1`。
 - **「❌ 菜單載入失敗」**：訊息會指出哪個欄位有問題（JSON 語法、價格非整數、id 重複、營業時間格式等）；`MENU_PATH` 預設是目前目錄的 `./menu.json`，請在專案目錄啟動。
 - **LINE 後台 Verify 失敗／回 403**：`LINE_CHANNEL_SECRET` 與該 channel 不符，或前面的反向代理改動了請求內容（簽章是對原始 body 計算）。
 - **客人收不到回覆、log 出現「LINE API 呼叫失敗」或「ACCESS_TOKEN 未設定」**：檢查 `LINE_CHANNEL_ACCESS_TOKEN`，以及是否誤設 `LINE_REPLY_DISABLED=1`。
@@ -162,13 +162,13 @@ app.include_router(create_router(flow, env("LINE_CHANNEL_SECRET"), line))  # 另
 ## 限制與沒驗證的地方
 
 - **沒有連過真實 LINE。** 所有測試用假 LINE 物件與 `httpx.MockTransport`；Flex／Quick Reply 的 JSON 結構是依官方格式手寫，未用 LINE 官方模擬器或真機驗證，實機可能需微調（例如版面）。
-- 測試是作者自己寫的（234 個，見 `tests/`），涵蓋價格、購物車、狀態機、權限、營業時間、簽章、去重、通知（mock push）、雙語指令與語言檔對齊、語言模型備援（假 provider，含提示注入情境）；沒有壓力測試。
+- 測試是作者自己寫的（256 個，見 `tests/`），涵蓋價格、購物車、狀態機、權限、營業時間、簽章、去重、通知（mock push）、雙語指令與語言檔對齊、語言模型備援（假 provider，含提示注入情境）；沒有壓力測試。
 - 英文文案由作者撰寫，沒有請母語者校對；自動偵測只分中文與英文；沒有讀 LINE 個人檔案的語言欄位（不另外呼叫 API）。
 - 單機設計：SQLite 單連線＋行程內鎖；併發測試只涵蓋單一行程內多執行緒，**沒有測過多 worker／多實例**，部署請用單一 worker。
-- 重送與失敗語意：去重只對帶 `webhookEventId` 的事件生效（LINE 正式事件都會帶，缺 id 的事件不去重）。事件處理成功但 LINE reply 失敗時，業務結果（如訂單）已保留、該事件不會被重做，客人可能沒收到回覆；狀態變更後通知客人的 push 失敗時只記 log，沒有自動補送或 outbox，店員可再查 `待處理` 確認狀態。
-- 購物車永久保存在 session 表（無過期清理）；事件去重表也不會自動清理，長期使用需自行加排程。
+- 重送與失敗語意：去重以 `webhookEventId` 為鍵（缺 id 的事件改以整份 body 雜湊＋序號為鍵）。事件處理成功但 LINE reply 失敗時，業務結果（如訂單）已保留、該事件不會被重做，客人可能沒收到回覆；狀態變更後通知客人的 push 失敗時只記 log，沒有自動補送或 outbox，店員可再查 `待處理` 確認狀態。
+- 購物車永久保存在 session 表（無過期清理），長期使用需自行加排程；事件去重紀錄保留 7 天後自動清除。
 - 店員只靠 userId 白名單，沒有其他驗證；取餐時間僅限當日；沒有庫存數量管理、沒有外送、沒有發票、沒有個資蒐集（不存姓名電話）。訂單備註為客人自由輸入，只做長度與控制字元處理。
-- 語言模型備援：只在假 provider／`httpx.MockTransport` 測過；沒有對真實服務試過，不同供應商對 `temperature`、`max_tokens` 的支援不同（見 FAQ）。限流是單行程記憶體內，沒有全站總量上限。
+- 語言模型備援：只在假 provider／`httpx.MockTransport` 測過；沒有對真實服務試過，不同供應商對 `temperature`、`max_tokens` 的支援不同（見 FAQ）。限流（每人每分鐘 5 次、全站每分鐘 60 次）是單行程記憶體內，多實例各自計算。
 - 推播（push）會計入 LINE 官方帳號的月訊息額度；reply 不計。額度與價格因地區與方案而異，請以官方頁面為準。
 
 ### 查證來源（查詢日期 2026-12-06）
@@ -180,6 +180,22 @@ app.include_router(create_router(flow, env("LINE_CHANNEL_SECRET"), line))  # 另
 - Flex carousel 最多 12 個 bubble、Quick Reply 最多 13 個按鈕、label 20 字、postback data 300 字：**未查證，上線前請核對**（程式依此上限設計）。
 - 台灣方案價格與免費則數：**未查證，上線前請核對**。
 - OpenAI 相容的 Chat Completions：`POST /chat/completions`、`model`／`messages`／`temperature` 欄位；`max_tokens` 已標示為過時、改用 `max_completion_tokens`（且不相容 o 系列模型）：https://developers.openai.com/api/reference/resources/chat（原 platform.openai.com 轉址至此，2026-12-06 讀取）。回應路徑 `choices[0].message.content` 與 `Authorization: Bearer` 標頭只讀到摘要，**未逐字核對，開啟前請核對**。其他「OpenAI 相容」供應商的行為各不相同，未查證。
+
+## 安全性
+
+已做並以自動化測試驗證（`tests/test_security_*.py`，只打本機 TestClient 與假物件）：
+
+- **簽章**：缺標頭、空值、他人金鑰、body 被改動一律 403，且不產生任何回覆；先驗簽才解析 JSON。
+- **請求大小**：超過 1 MB 的請求在驗簽前就拒絕（先看 `Content-Length`，分塊傳輸則邊讀邊計數），未驗證者無法逼伺服器緩衝大 body。
+- **占位金鑰**：`LINE_CHANNEL_SECRET` 仍是範例值（如 `your-channel-secret`）時拒絕啟動。
+- **重放／重送**：事件以 `webhookEventId` 去重（缺 id 時改用 body 雜湊）；處理失敗會釋放，允許 LINE 重送。去重紀錄 7 天後清除。**不檢查事件時間戳**。
+- **權限與金額**：非店員無法改訂單狀態；金額由伺服器依菜單重算，客人傳來的金額不符就不建單。
+- **顧客輸入**：備註壓成單行並移除零寬／方向控制字元（避免偽造店員畫面）；SQL 皆參數化。
+- **其他**：關閉 `/docs`、`/redoc`、`/openapi.json`；語言模型備援只接受白名單意圖，另有全站每分鐘呼叫上限。
+
+**沒做或沒測**：沒有第三方滲透測試；沒有對真實 LINE／語言模型服務測試；沒測反向代理、TLS、多實例；請在反向代理層另設請求大小上限；店員身分僅靠 userId 白名單。
+
+**Security (English):** Signature verification, pre-auth body size limits, placeholder-secret refusal, event de-duplication, server-side price recomputation, staff-only status changes and single-line sanitised notes are covered by automated tests against a local test client and mocks only. There was no third-party penetration test, no real LINE/LLM service was contacted, and proxy/TLS/multi-instance setups were not tested. Event timestamps are not checked.
 
 ## 授權
 
@@ -272,7 +288,7 @@ Any HTTPS-capable host works (LINE webhooks require HTTPS). Create a Messaging A
 ### Limitations / not verified
 
 - **Never tested against the real LINE platform.** Tests use a fake LINE object and `httpx.MockTransport`. Flex / Quick Reply payloads follow the documented shapes but were not checked in LINE's simulator or on a device.
-- The 234 tests were written by the author (including bilingual commands, locale-file alignment and the model fallback with a fake provider, prompt-injection cases included); no load testing. English copy was written by the author and not reviewed by a native speaker.
+- The 256 tests were written by the author (including bilingual commands, locale-file alignment and the model fallback with a fake provider, prompt-injection cases included); no load testing. English copy was written by the author and not reviewed by a native speaker.
 - Single-process design (one SQLite connection + in-process lock). Concurrency is tested only with threads inside one process; multi-worker / multi-instance is **untested and unsupported**.
 - Retry semantics: de-duplication applies only to events carrying `webhookEventId` (real LINE events do). If handling succeeds but the LINE reply fails, the business result (e.g. the order) is kept and the event is not redone, so the customer may miss the reply. A failed status-change push is only logged; there is no outbox or automatic resend.
 - Carts and de-duplication records are never purged. Staff authorization is a user-ID allow-list only. No inventory counts, delivery, invoices or personal data collection. Order notes are free text (length/control-character sanitized only).

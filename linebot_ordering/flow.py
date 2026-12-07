@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import unicodedata
 from datetime import datetime, timedelta
 from typing import Callable
 from urllib.parse import parse_qs
@@ -29,6 +30,8 @@ _TIME = re.compile(r"(\d{1,2})(?::?(\d{2}))?\s*(am|pm)?")
 
 
 def clean_note(s: str) -> str:
+    s = "".join(" " if c in "\r\n\u2028\u2029" else c for c in s)  # 備註壓成單行，避免偽造多行訂單內容
+    s = "".join(c for c in s if unicodedata.category(c) != "Cf")  # 零寬、bidi 方向控制等字元
     return _CTRL.sub("", s).strip()[:NOTE_MAX]
 
 

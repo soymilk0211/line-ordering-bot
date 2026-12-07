@@ -10,9 +10,11 @@ import io
 import json
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Protocol
+
+EVENT_TTL = timedelta(days=7)  # 去重紀錄保留天數（LINE 重送期遠短於此）
 
 STATUS_LABEL = {"pending": "待處理", "preparing": "製作中", "ready": "可取餐", "done": "已完成", "cancelled": "已取消"}
 # 狀態機：只允許這些轉換；done / cancelled 為終態
@@ -83,7 +85,10 @@ class SQLiteStore:
             (user_id, json.dumps(session, ensure_ascii=False), now.isoformat())))
 
     def claim_event(self, event_id, now):
-        return self._tx(lambda c: c.execute("INSERT OR IGNORE INTO events VALUES(?,?)", (event_id, now.isoformat())).rowcount == 1)
+        def run(c):
+            c.execute("DELETE FROM events WHERE seen_at < ?", ((now - EVENT_TTL).isoformat(),))  # 清掉過期去重紀錄
+            return c.execute("INSERT OR IGNORE INTO events VALUES(?,?)", (event_id, now.isoformat())).rowcount == 1
+        return self._tx(run)
 
     def release_event(self, event_id):
         self._tx(lambda c: c.execute("DELETE FROM events WHERE event_id=?", (event_id,)))

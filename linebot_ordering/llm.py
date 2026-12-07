@@ -88,8 +88,10 @@ class OpenAICompatProvider:
 
 class Classifier:
     def __init__(self, provider: Provider, max_chars: int = 200, rate_per_min: int = 5,
+                 global_per_min: int = 60,
                  clock: Callable[[], float] = time.monotonic):
         self.provider, self.max_chars, self.rate, self.clock = provider, max_chars, rate_per_min, clock
+        self.global_rate, self._all = global_per_min, deque()  # 全站每分鐘上限：擋大量小號放大 API 費用
         self._hits: dict[str, deque] = {}
         self._lock = threading.Lock()
 
@@ -101,9 +103,12 @@ class Classifier:
             q = self._hits.setdefault(uid, deque())
             while q and now - q[0] >= 60:
                 q.popleft()
-            if len(q) >= self.rate:
+            while self._all and now - self._all[0] >= 60:
+                self._all.popleft()
+            if len(q) >= self.rate or len(self._all) >= self.global_rate:
                 return False
             q.append(now)
+            self._all.append(now)
             return True
 
     def classify(self, uid: str, text: str) -> Result | None:
